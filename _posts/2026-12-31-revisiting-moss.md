@@ -16,17 +16,21 @@ The first one had 60 genes. The second had 130. The third had 124. I could have 
 
 That little experiment in the [TCGA walkthrough](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spca_walkthrough_3_significance.ipynb) captures why I went back to a method my colleagues and I published in 2022. MOSS was doing exactly what I asked. I needed a better way to decide what to believe.
 
-## What I kept from MOSS
+## What MOSS was already doing
 
 The idea behind [MOSS](https://doi.org/10.1093/bioinformatics/btac179) was to find molecular patterns that might be particularly pronounced in a subset of patients. A gene signature that describes 60 tumors beautifully can get lost when I try to explain all 1,156 at once.
 
+Reading [Busygin, Prokopyev and Pardalos (2008)](https://doi.org/10.1016/j.cor.2007.01.005), particularly Section 4 of their review, encouraged me to make the biclustering interpretation explicit in MuMOSS. I had been asking a biclustering question all along. Which genes vary together, and in which patients do I see that pattern? [Lee and colleagues (2010)](https://doi.org/10.1111/j.1541-0420.2010.01392.x) give a direct precedent for using sparse singular value decomposition to answer it.
+
 For a matrix $X$ with patients in rows and genes in columns, one component contributes a pattern of the form
 
-$$\
-d u v^\top.\
+$$
+d u v^\top.
 $$
 
 The entries of $u$ tell me which patients contribute and in which direction. The entries of $v$ do the same for genes. The scalar $d$ measures the strength of that component. By allowing zeros on both sides, I can pull out a group of patients and a group of genes together. I call that a module.
+
+To see the bicluster, imagine that only 60 entries of $u$ and 50 entries of $v$ are nonzero. The contribution of this component is confined to the 60 × 50 rectangle where those patients and genes intersect. The original expression values outside that rectangle can be large. Other components can involve some of the same patients or genes.
 
 In sparse PLS the two sides have a different meaning. I might have copy number on one side and expression on the other. Both sets of weights now refer to features, and each patient gets two scores. The biological question becomes whether tumors with a particular pattern of DNA gains and losses also share a pattern of expression.
 
@@ -40,6 +44,12 @@ With a list of matrices, I had left the analyst responsible for keeping track of
 
 That matters again during validation. If I put two visits in discovery and the third in validation, I have already seen that person's genotype. For a claim about new donors, I need to split by donor.
 
+## What I had to fix before comparing modules
+
+Suppose I sort the component strengths from largest to smallest but leave the gene lists in their original order. Can I still say that the third number measures the strength of the third gene list? I found a version of that problem in the code. The sorted singular values of an intermediate matrix could lose their correspondence with the sparse components I was reporting.
+
+I changed the [sparse PCA output](https://github.com/agugonrey/mumoss/commit/e5631cd1a717265afeec0a1265c480087df7788b) and the [sparse PLS output](https://github.com/agugonrey/mumoss/commit/0287b1b43b8f20f7d8fe47bc0537077108612553) so each module carries its own strength. I also standardized the lengths and relative signs of the paired vectors. Those fixes left the selected members unchanged. They changed what I could reliably say about the members I had selected.
+
 ## After fitting, which module did I actually test?
 
 An early version of mumoss attached significance results from the dense decomposition to the sparse component with the same number. That was convenient. It also assumed that component 8 was still component 8 after I removed most of its genes and patients.
@@ -48,6 +58,8 @@ Sparsity can change the pattern and its position in the list. I deprecated that 
 
 ### 1. How much can I disturb the data before the module falls apart?
 
+[Sill and colleagues (2011)](https://doi.org/10.1093/bioinformatics/btr322) incorporated stability selection into sparse SVD biclustering. Their work gives me a useful comparison. Resampling patients changes who is in the study. I also wanted to know what would happen if I kept the patients and disturbed some of their measurements.
+
 My starting idea was to number every cell in the matrix, sample a fraction of those positions without replacement and move the values around. In the implementation, each selected cell takes the value of the next one, and the last takes the first. For example, four selected entries holding `[7, 5, 10, 4]` become `[5, 10, 4, 7]`.
 
 By default I do this to 10%, 20%, 33% and 50% of the entries, separately within each assay. I standardize again and refit 50 times at each level.
@@ -55,6 +67,8 @@ By default I do this to 10%, 20%, 33% and 50% of the entries, separately within 
 The tricky part is recognizing the module when it comes back. I compare feature loading vectors, allowing for a reversal of sign, and match the original and refitted modules one to one. That prevents two original modules from claiming the same match. The stability score summarizes the area under the mean similarity curve, scaled by the range of perturbations.
 
 A stability of 0.8 does **not** mean the model recovered exactly the same genes in 80% of runs. It measures how closely the loading patterns resemble each other as I disturb the data. I can look separately at how often each gene or patient stays in the module.
+
+There is a limitation here that matters for biclustering. In sparse PCA I match modules by their gene weights. A module can score highly even if different patients carry the signal after refitting. I can inspect how often individual patients return, but I still want to measure recovery of the whole patient–gene rectangle.
 
 ### 2. Could shuffled data produce a module this strong?
 
@@ -69,13 +83,15 @@ So I kept resemblance under chance as a descriptive measure, `chance_similarity`
 
 For each shuffle I fit the sparse model again and keep its **largest** singular value. If I searched through 20 modules in the observed data, I give chance 20 opportunities too.
 
+The PCA shuffle draws on [permutation parallel analysis](https://doi.org/10.1207/s15327906mbr2704_2). Comparing each sparse module to the largest strength in a refit is a choice I need to evaluate separately. I use the [Monte Carlo correction described by Phipson and Smyth](https://pubmed.ncbi.nlm.nih.gov/21044043/).
+
 For an observed module of strength $d_k$ and $B$ shuffles, the reported adjusted p-value is
 
-$$\
-p_k = \frac{1 + #{b : \max_j d^{(b)}\_j \geq d_k}}{B+1}.\
+$$
+p_k = \frac{1 + \sum_{b=1}^{B} \mathbf{1}\!\left[\max_j d^{(b)}_j \geq d_k\right]}{B+1}.
 $$
 
-Here $b$ indexes shuffles and $j$ indexes the modules found in each shuffle. The comparison accounts for searching across those modules at the chosen settings. It does not cover every feature filter, cohort or parameter combination I might have tried. The shuffle also needs to make sense for the study design. Repeated donors and shared preprocessing deserve particular scrutiny.
+Here $b$ indexes shuffles and $j$ indexes the modules found in each shuffle. This gives me a benchmark for what the strongest module could look like under a complete null at fixed settings. It leaves a harder question open. When three real modules are present, how often do I mistakenly report a fourth? The answer may also depend on how I chose the settings and whether the study design allows me to shuffle patients freely.
 
 In the expression walkthrough, **all 20 modules reached the same minimum adjusted p-value**, about 0.001 with 1,000 shuffles. Four had stability below 0.5. The p-values had run out of resolution just where I wanted to start making distinctions.
 
@@ -90,6 +106,8 @@ The [copy-number and expression walkthrough](https://github.com/agugonrey/mumoss
 I would be comfortable following up the region. I would be much more cautious about picking one gene in it and calling it the driver.
 
 ## What I still want to fix
+
+I want to test whether the perturbation curve earns its place. I can plant known groups of patients and genes in simulated data, then compare the curve with a simpler check that repeatedly fits MOSS on half the patients. Does the curve tell me anything extra about which gene sets I will recover in an independently simulated cohort? For the original cohort I can also check patient membership directly against the planted groups. If the simpler check does just as well, I would use it.
 
 I still choose the elastic net mixing parameter, and the automatic sparsity rule still depends on the candidate values I give it. In a future version, I'd like to compare settings on separate patient groups and see how often the choice changes when I optimize for patient score agreement versus recovery of the same genes.
 
