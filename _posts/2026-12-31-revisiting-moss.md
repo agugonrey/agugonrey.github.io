@@ -6,17 +6,15 @@ lane: methods
 description: "What I fixed in MuMOSS and what happened when I shuffled the data from 1,156 tumors."
 ---
 
-I took an expression matrix with 1,156 tumors and 10,000 genes. For each gene, I shuffled the values across patients independently. Every gene kept its distribution, right down to the outliers. I scrambled which measurements belonged to the same tumor.
+In 2022, my colleagues and I [published MOSS](https://doi.org/10.1093/bioinformatics/btac179), an R package for integrating multi-omic data. One of the questions that got me interested in developing it was pretty simple. What if a group of genes varies together beautifully in a small subset of patients, but I can barely see the pattern when I look at the entire cohort?
 
-Then I asked MOSS for 20 modules. I got 20.
+I wanted the method to help me find both the genes and the patients. After all, if I already knew which patients to look at, I could have saved myself quite a bit of work.
 
-The first had 60 genes, the second 130, the third 124. I could have run an enrichment analysis on any of those lists and spent a perfectly good afternoon explaining it.
+A few years and several datasets later, I had a much better idea of what I’d taken for granted when I wrote the original code. For one thing, I’d assumed it would be fairly obvious which samples to pair across assays. I’d also left myself with an awkward question whenever MOSS handed me a list of genes and patients. How much of that list would I get back if I ran the analysis again on slightly different data?
 
-That’s one of the things I left unanswered when my colleagues and I [published MOSS in 2022](https://doi.org/10.1093/bioinformatics/btac179). Given that I can get a decent-looking gene list out of shuffled data, what would convince me to follow up on a particular module?
+Those are the two reasons I went back to MOSS and wrote [MuMOSS](https://github.com/agugonrey/mumoss), its Python counterpart.
 
-## I was already doing biclustering
-
-A pattern that stands out in 60 tumors can be easy to miss when you’re trying to explain all 1,156. I wanted to find the genes *and* the patients in whom those genes vary together.
+## A name for what I was already doing
 
 Reading [Busygin, Prokopyev and Pardalos](https://doi.org/10.1016/j.cor.2007.01.005), particularly their discussion of singular value decomposition in Section 4, encouraged me to make that idea explicit in [MuMOSS](https://github.com/agugonrey/mumoss). There’s a nice precedent for [biclustering with sparse SVD](https://doi.org/10.1111/j.1541-0420.2010.01392.x).
 
@@ -30,9 +28,13 @@ I built the Python version around [MuData](https://doi.org/10.1186/s13059-021-02
 
 I also found a bug. The code sorted singular values from an intermediate calculation, so the third number on the list could describe the wrong module. I fixed that in [sparse PCA](https://github.com/agugonrey/mumoss/commit/e5631cd1a717265afeec0a1265c480087df7788b) and [sparse PLS](https://github.com/agugonrey/mumoss/commit/0287b1b43b8f20f7d8fe47bc0537077108612553), and made the scales and signs consistent. The same genes and patients stayed in each module. Now each module carries its own measure of strength.
 
-## Back to those 20 modules
+## How much do I trust a module?
 
-In the [TCGA expression example](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spca_walkthrough_3_significance.ipynb), I repeated that shuffle 1,000 times. Each time I refit the sparse model and kept the strength of the **strongest** module. I wanted to see how each of my modules held up against the best of 20 from shuffled data.
+In the [TCGA expression example](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spca_walkthrough_3_significance.ipynb), I took 1,156 tumors and 10,000 genes and shuffled the patients independently for each gene. That kept every gene’s distribution intact, right down to the outliers, while scrambling which measurements belonged to the same tumor.
+
+I asked for 20 modules. The first had 60 genes, the second 130, the third 124. I could have run an enrichment analysis on any of those lists and spent a perfectly good afternoon explaining it.
+
+So I repeated the experiment 1,000 times. After each shuffle, I refit the sparse model and kept the strongest of the 20 modules. That gave me something to compare each of the original modules against.
 
 Every one of the 20 original modules beat every shuffled maximum. All 20 got the same [minimum attainable p-value](https://pubmed.ncbi.nlm.nih.gov/21044043/), about 0.001. So much for using that number to decide which module to look at first.
 
