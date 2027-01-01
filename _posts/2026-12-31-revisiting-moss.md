@@ -38,25 +38,13 @@ So, no very informative at all.
 
 [Sill and colleagues](https://doi.org/10.1093/bioinformatics/btr322) had already brought stability selection to sparse SVD. I wanted to try a slightly different experiment. Keep the patients, move a random amount of samples around (say, 10%), and fit the model again. Then try different values on a grid: 20%, 33% and 50%. How much of the original gene pattern comes back?
 
-Four of those 20 modules scored below 0.5 on this ad hoc ["stability measure"](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/src/mumoss/statistics/stability.py). I used this as an exploratory check. It summarizes how similar the gene weights remain as the data gets perturbed. That still leaves the question I started with. Which genes, and in which patients?
+Four of those 20 modules scored below 0.5 on this ad hoc ["stability measure"](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/src/mumoss/statistics/stability.py). I used this as an exploratory check. It summarizes how similar the gene weights remain as the data gets perturbed.
 
-## What came out of the notebooks?
+## What’s next?
 
-[Module 10](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spca_walkthrough_2_modules.ipynb) was pretty close to what I had in mind when we wrote MOSS. Of the 79 tumors sparse PCA picked out, 77 were breast tumors. At one end, the basal-like markers *SOX10* and *ROPN1* were highly expressed and *ESR1* was low. At the other end, I saw the reverse.
+In the next post, I’ll go back to the question I started with. Which genes varied together, and in which patients? I’ll walk through the TCGA results and show you why one of the modules I had the most trouble recovering is still on my list to follow up.
 
-Module 18 brought together tumors from all six cancer types. What did they have in common? Of the 46 genes, 43 were neighbors on chromosome 8. All 77 tumors at the high-expression end had more copies of that region than average. All 38 at the other end had fewer.
-
-So far I’d only used expression to find those modules. What if I gave the model [copy number and expression together](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spls_walkthrough_2_modules.ipynb)? With sparse partial least squares (PLS), I found five regions in 600 patients where the two varied together.
-
-When I [repeated the analysis in the other 1,807 patients](https://github.com/agugonrey/mumoss/blob/9ddcd8b26e7892cce5f91695a156600096723296/examples/spls_walkthrough_3_significance.ipynb), all five regions came back. For the region on chromosome 3q, the correlation between copy number and expression scores went from 0.63 to 0.61. In thyroid tumors alone, though, none of the five correlations exceeded 0.18.
-
-## Next thing I'll be looking at
-
-Module 20 was fragile. I had trouble recovering it as a separate module. But its genes were neighbors on chromosome 1, and their expression tracked DNA copy number in the same tumors.
-
-Meanwhile, two modules that passed the statistical checks showed some association with the hospital that supplied the samples.
-
-I’d still follow up on chromosome 1. I’d also want to know what differed between hospitals. And I’m glad I shuffled the data before spending that afternoon on enrichment analysis.
+In the post after that, I’ll put the stability measure and the permutation test to work on simulated data. For once, I’ll know which modules are there because I’ll have put them there myself. How often do I get them back? And when I put none in, how often do I still get a significant result?
 
 ---
 
